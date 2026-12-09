@@ -1,7 +1,18 @@
 {
   "board": "v1",
-  "latest": "LCT616-DS5 3.18H-oc116-v1",
+  "latest": "LCT616-DS5 3.18H-oc117-v1",
   "versions": [
+    {
+      "version": "LCT616-DS5 3.18H-oc117-v1",
+      "tag": "3.18H-oc117",
+      "file": "ds5dongle-v1-3.18H-oc117-hs.bin",
+      "size": 817276,
+      "sha256": "795dd775733124fc3575921264b3957686b06ae45e91fcf617cd2ffe1f0ee6f9",
+      "date": "2026-12-09",
+      "notes": "XInput 支持网页切换、独立映射组和按键预览",
+      "notes_en": "Web-configurable XInput mode, separate mapping profiles and live input/output preview",
+      "stable": false
+    },
     {
       "version": "LCT616-DS5 3.18H-oc116-v1",
       "tag": "3.18H-oc116",

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 439" aria-hidden="true" focusable="false">
+  <defs>
+    <path id="xb-trigger-shape" d="M106 71C106 56 108 35 117 23C122 17 129 15 137 18C152 24 165 39 171 58L169 65Z"/>
+    <path id="xb-bumper-shape" d="M87 93Q91 78 105 71Q133 60 168 60Q175 60 181 76L173 83Z"/>
+    <g id="xb-thumb-shape"><circle class="xb-thumb" r="31"/><circle class="xb-engraving" r="22.5"/></g>
+  </defs>
+  <g class="xb-outlined">
+    <g data-xb-axis="LT"><use class="xb-trigger" href="#xb-trigger-shape"/><use id="xb-lt" class="xb-pressure" href="#xb-trigger-shape"/><text class="xb-small" x="136" y="47">LT</text></g>
+    <g data-xb-axis="RT"><g transform="translate(600 0) scale(-1 1)"><use class="xb-trigger" href="#xb-trigger-shape"/><use id="xb-rt" class="xb-pressure" href="#xb-trigger-shape"/></g><text class="xb-small" x="464" y="47">RT</text></g>
+    <g data-xb-bit="8"><use class="xb-bumper" href="#xb-bumper-shape"/><text class="xb-small" x="136" y="71">LB</text></g>
+    <g data-xb-bit="9"><use class="xb-bumper" href="#xb-bumper-shape" transform="translate(600 0) scale(-1 1)"/><text class="xb-small" x="464" y="71">RB</text></g>
+    <!-- Rear shell visible in the lower arch and at the inside edges of the grips. -->
+    <path class="xb-rear" d="M77 110Q94 88 122 82Q149 76 176 76Q300 83 424 76Q479 74 504 94Q526 114 542 168C561 223 581 307 580 354Q580 394 552 411Q539 420 523 412C494 399 463 345 436 316Q423 303 402 303H198Q177 303 164 316C137 345 106 399 77 412Q61 420 48 411Q20 394 20 354C19 307 39 223 58 168Q66 137 77 110Z"/>
+    <path class="xb-shell" d="M78 108Q94 88 121 82Q150 75 177 75C214 76 245 80 300 80C355 80 386 76 423 75Q450 75 479 82Q506 88 522 108C545 146 575 268 578 331Q582 381 557 401Q546 410 532 409C507 404 480 355 453 320Q432 289 404 289H196Q168 289 147 320C120 355 93 404 68 409Q54 410 43 401Q18 381 22 331C25 268 55 146 78 108Z"/>
+    <path class="xb-seam" d="M56 183C62 228 56 256 45 296M544 183C538 228 544 256 555 296"/>
+    <g transform="translate(300 104)" data-xb-bit="10">
+      <circle class="xb-cap" r="15"/>
+      <path class="xb-mark" d="M-10 -8Q-5 -11 0 -6Q5 -11 10 -8Q6 -8 2 -3Q9 4 11 10Q5 4 0 0Q-5 4 -11 10Q-9 3 -2 -3Q-6 -8 -10 -8Z"/>
+    </g>
+    <g transform="translate(257 161)" data-xb-bit="5"><circle class="xb-cap" r="10"/><path class="xb-symbol" d="M-5 -4H2V-2M-2 -1H5V4H-2Z"/></g>
+    <g transform="translate(343 161)" data-xb-bit="4"><circle class="xb-cap" r="10"/><path class="xb-symbol" d="M-4 -3H4M-4 0H4M-4 3H4"/></g>
+    <g transform="translate(156 164)"><circle class="xb-well" r="44"/><g id="xb-ls" data-xb-bit="6"><use href="#xb-thumb-shape"/></g></g>
+    <g transform="translate(371 243)"><circle class="xb-well" r="44"/><g id="xb-rs" data-xb-bit="7"><use href="#xb-thumb-shape"/></g></g>
+    <g transform="translate(225 243)">
+      <path class="xb-cap" d="M-9 -33H9Q12 -33 12 -29V-12H29Q33 -12 33 -9V9Q33 12 29 12H12V29Q12 33 9 33H-9Q-12 33 -12 29V12H-29Q-33 12 -33 9V-9Q-33 -12 -29 -12H-12V-29Q-12 -33 -9 -33Z"/>
+      <path data-xb-bit="0" class="xb-direction" d="M-10 -12V-29Q-10 -31 -8 -31H8Q10 -31 10 -29V-12L0 -2Z"/>
+      <path data-xb-bit="1" class="xb-direction" d="M-10 12V29Q-10 31 -8 31H8Q10 31 10 29V12L0 2Z"/>
+      <path data-xb-bit="2" class="xb-direction" d="M-12 -10H-29Q-31 -10 -31 -8V8Q-31 10 -29 10H-12L-2 0Z"/>
+      <path data-xb-bit="3" class="xb-direction" d="M12 -10H29Q31 -10 31 -8V8Q31 10 29 10H12L2 0Z"/>
+      <path class="xb-mark" d="M0 -26l-3 4h6ZM0 26l-3 -4h6ZM-26 0l4 -3v6ZM26 0l-4 -3v6Z"/>
+    </g>
+    <g class="xb-face">
+      <g data-xb-bit="15" transform="translate(450 127)"><circle class="xb-cap" r="17"/><text>Y</text></g>
+      <g data-xb-bit="14" transform="translate(416 161)"><circle class="xb-cap" r="17"/><text>X</text></g>
+      <g data-xb-bit="13" transform="translate(484 161)"><circle class="xb-cap" r="17"/><text>B</text></g>
+      <g data-xb-bit="12" transform="translate(450 195)"><circle class="xb-cap" r="17"/><text>A</text></g>
+    </g>
+  </g>
+</svg>

@@ -181,10 +181,10 @@ function ui({version=6,corrupt=false,production=false,auto=false,noHid=false,fw=
  ctx.crypto=webcrypto;ctx.location={protocol:'file:'};
  const el=id=>window.document.getElementById(id);return {el,window,device,sent,outputs,pending(ms){return timers.some(t=>t.ms===ms&&!t.cancelled&&!t.fired)},expire(ms=5000){const t=timers.find(t=>t.ms===ms&&!t.cancelled&&!t.fired);if(!t)throw Error("No pending timeout");t.fired=true;t.fn()},
  input(axes,buttons=0,extraButtons=0,extra={}){now+=50;const b=new Uint8Array(63);b.set(axes);b[7]=(extra.faces??0)|8;b[8]=buttons;b[9]=extraButtons;if(extra.triggers){b[4]=extra.triggers[0];b[5]=extra.triggers[1]}if(extra.raw)for(const [i,v]of Object.entries(extra.raw))b[+i]=v;listeners.inputreport({device,reportId:1,data:new DataView(b.buffer)})},
- setPads(pads){gamepads=pads},async tick(ms=50){now+=ms;await timers.find(t=>t.ms===50).fn()},setBattery(pct,state){telemetry[11]=pct;telemetry[12]=state},setLink(state,bonds=1){const b=new Uint8Array(17);b.set(telemetry.slice(0,13));b[13]=0xd3;b[14]=state;b[15]=bonds;telemetry=b},failTelemetry(){telemetryFails=true},setLatency(age=1000,count=50){const b=new Uint8Array(51);b.set(telemetry.slice(0,13));b[13]=0xd3;b[14]=7;b[17]=0x4c;b[18]=1;const v=new DataView(b.buffer);[count,1200,1100,500,2000,age,400,800].forEach((n,i)=>v.setUint32(19+i*4,n,true));telemetry=b},async poll(){await timers.find(t=>t.ms===2000).fn()},disconnect:()=>listeners.disconnect({device}),cfg:()=>cfg};
+ setPads(pads){gamepads=pads},async tick(ms=50,interval=50){now+=ms;await timers.find(t=>t.ms===interval).fn()},setBattery(pct,state){telemetry[11]=pct;telemetry[12]=state},setLink(state,bonds=1){const b=new Uint8Array(17);b.set(telemetry.slice(0,13));b[13]=0xd3;b[14]=state;b[15]=bonds;telemetry=b},failTelemetry(){telemetryFails=true},setLatency(age=1000,count=50){const b=new Uint8Array(51);b.set(telemetry.slice(0,13));b[13]=0xd3;b[14]=7;b[17]=0x4c;b[18]=1;const v=new DataView(b.buffer);[count,1200,1100,500,2000,age,400,800].forEach((n,i)=>v.setUint32(19+i*4,n,true));telemetry=b},async poll(){await timers.find(t=>t.ms===2000).fn()},disconnect:()=>listeners.disconnect({device}),cfg:()=>cfg};
 }
 test('UI: connect, stage only, rebase config, verify then save, disconnect cleanup',async()=>{const u=ui();await u.el('connect').onclick();assert.equal(u.el('connection').textContent,'接收器已连接');u.window.document.querySelector('[data-page="touch"]').onclick();const c=u.window.document.querySelector('#controls input[type="checkbox"]');c.checked=true;c.onchange();assert.equal(u.sent.filter(([id])=>id===246).length,0);u.cfg()[6]=42;await u.el('save').onclick();const writes=u.sent.filter(([id])=>id===246);assert.deepEqual(writes.map(([,p])=>p[0]),[1,2]);assert.equal(u.cfg()[6],42);assert.equal(u.cfg()[31],1);assert.equal(u.el('save').disabled,true);u.disconnect();assert.equal(u.el('connection').textContent,'尚未连接接收器');assert.equal(u.el('save').disabled,true)});
-test('UI: wrong config version never enables writes',async()=>{const u=ui({version:17});await u.el('connect').onclick();assert.match(u.el('message').textContent,/不兼容/);assert.equal(u.el('save').disabled,true);assert.equal(u.sent.length,0)});
+test('UI: wrong config version never enables writes',async()=>{const u=ui({version:18});await u.el('connect').onclick();assert.match(u.el('message').textContent,/不兼容/);assert.equal(u.el('save').disabled,true);assert.equal(u.sent.length,0)});
 test('restart UI waits for controller release and only then requests reset',async()=>{
  const u=ui();await u.el('connect').onclick();let state=7,flags=0x81;const read=u.device.receiveFeatureReport.bind(u.device),send=u.device.sendFeatureReport.bind(u.device);
  u.device.receiveFeatureReport=async id=>{if(id!==249)return read(id);const b=new Uint8Array(17);b[13]=0xd3;b[14]=state;b[16]=flags;return view(id,b)};
@@ -975,4 +975,149 @@ test('映射组下拉：8 个选项文案互不相同且带组号',async()=>{
  assert.equal(labels.length,8,'应有 8 个组');
  assert.equal(new Set(labels).size,8,'8 个组文案不能重复: '+labels.join(' | '));
  labels.forEach((t,i)=>assert.match(t,new RegExp(String(i+1)),'缺少组号: '+t));
+});
+
+test('XInput change verifies flash and the same receiver after restart',async()=>{
+ const u=ui({version:17}),read=u.device.receiveFeatureReport.bind(u.device),send=u.device.sendFeatureReport.bind(u.device);
+ let cfg=new Uint8Array(62),hold=false,identity=1,btState=0;
+ cfg.set(u.cfg());
+ u.device.receiveFeatureReport=async id=>{
+  if(id===0xf8)return view(id,[...new TextEncoder().encode('LCT616-DS5 3.18H-oc117-v1'),0,identity,2,3,4,5,6,7,8]);
+  if(id===0xf7)return view(id,cfg);
+  if(id===0xf9){const b=new Uint8Array(17);b[13]=0xd3;b[14]=btState;b[16]=0xaa|(hold?0x40:0);return view(id,b)}
+  return read(id);
+ };
+ u.device.sendFeatureReport=async(id,p)=>{
+  await send(id,p);
+  if(id===0xf6&&p[0]===1)cfg=p.slice(1,63);
+  if(id===0xf6&&p[0]===4){hold=true;btState=0}
+ };
+ await u.el('connect').onclick();
+ assert.equal(u.el('pc-xbox').disabled,false);
+ const track=u.el('pc-mode-switch');
+ assert.equal(track.dataset.mode,'ds');
+ const status=u.el('pc-mode-status'),wait=translations.messages.xm_wait['zh-CN'];
+ const switching=u.el('pc-xbox').onclick();
+ assert.equal(status.textContent,wait);
+ await switching;
+ assert.ok(status.textContent.includes(wait));
+ assert.ok(status.textContent.includes(translations.messages.xm_reconnect['zh-CN']));
+ assert.equal(track.dataset.mode,'ds');
+ assert.deepEqual(u.sent.filter(([id])=>id===0xf6).map(([,p])=>p[0]),[1,2,4,3]);
+ assert.equal(cfg[53],1);
+ u.device.vendorId=0x045e;u.device.productId=0x02fd;
+ identity=9;await u.el('connect').onclick();
+ assert.equal(u.device.opened,false);
+ identity=1;await u.el('connect').onclick();
+ assert.equal(u.el('pc-xbox').getAttribute('aria-pressed'),'true');
+ assert.equal(track.dataset.mode,'xbox');
+ assert.equal(status.textContent.includes(wait),false);
+ assert.match(u.el('message').textContent,/确认当前输出为 XInput/);
+ assert.equal(u.window.document.body.dataset.page,'sticks');
+ assert.equal(u.window.document.querySelector('.nav [data-page="xbox"]'),null);
+ assert.equal(u.el('xm-dot-0').hidden,true);
+ const before=u.device.receiveFeatureReport;
+ let fresh=true;
+ u.device.receiveFeatureReport=async id=>{
+  if(id!==0xfd)return before(id);
+  const b=new Uint8Array(63);b[0]=1;b[1]=+fresh;b.set([11,22,33,44,127,255],2);b[9]=0x28; // physical Cross + neutral hat
+  b[12]=0;b[13]=20;b[15]=0x20;b[16]=127;b[17]=255;b[18]=0;b[19]=0x80;b[20]=255;b[21]=0x7f; // final Xbox B and partial LT
+  return view(id,b);
+ };
+ await u.tick(100,100);
+ assert.match(u.el('xm-output').textContent,/B · LT\/RT 127\/255/);
+ assert.equal(u.el('left-axis').textContent,'11 / 22');
+ assert.equal(u.el('right-axis').textContent,'33 / 44');
+ assert.equal(u.el('triggers').textContent,'50% / 100%');
+ const diagram=u.el('xm-controller'),button=bit=>diagram.querySelector('[data-xb-bit="'+bit+'"]');
+ assert.equal(diagram.querySelectorAll('[data-xb-bit]').length,15);
+ const cross=u.el('art').querySelector('[data-part="cross"]');
+ assert.equal(cross.classList.contains('pressed'),true);
+ assert.equal(u.el('art').querySelector('[data-part="circle"]').classList.contains('pressed'),false);
+ assert.ok(u.el('xm-physical').textContent.includes(translations.messages.map_cross['zh-CN']));
+ assert.equal(u.el('xm-dot-0').hidden,false);
+ assert.equal(u.el('xm-axis-0').textContent,'-32768 / 32767');
+ assert.equal(u.el('xm-val-LT').textContent,'50%');
+ assert.equal(u.el('xm-val-RT').textContent,'100%');
+ const calls=[];
+ u.setPads([{index:0,id:'Xbox test',mapping:'standard',vibrationActuator:{playEffect:async(kind,opts)=>{calls.push([kind,opts]);return 'complete'}}}]);
+ btState=7;await u.poll();await u.tick(100,100);
+ const picker=u.el('xm-rumble-pad');assert.equal(u.el('xm-pulse-low').disabled,true);
+ picker.value=picker.options[1].value;picker.onchange();assert.equal(u.el('xm-pulse-low').disabled,false);
+ await u.el('xm-pulse-low').onclick();await u.el('xm-pulse-high').onclick();
+ assert.deepEqual(calls.map(([kind,p])=>[kind,p.duration,p.strongMagnitude,p.weakMagnitude]),[['dual-rumble',400,0.65,0],['dual-rumble',400,0,0.65]]);
+ fresh=false;await u.tick(100,100);
+ assert.equal(u.el('xm-pulse-low').disabled,true);assert.equal(u.el('xm-dot-0').hidden,true);
+ assert.equal(u.el('xm-val-LT').textContent,'—');
+ assert.equal(u.el('xm-output').textContent,'—');
+ assert.equal(cross.classList.contains('pressed'),false);
+ assert.equal(u.el('triggers').textContent,'—');
+ const nav=key=>u.window.document.querySelector('.nav [data-page="'+key+'"]').onclick();
+ nav('sticks');assert.ok(u.el('controls').querySelector('details input[data-field="stick_right_curve"]'));
+ const uncaps=()=>[...u.el('controls').querySelectorAll('input[data-stick-bit]')];
+ assert.equal(uncaps().length,2);
+ for(const checkbox of uncaps()){checkbox.checked=true;checkbox.onchange()}
+ await u.el('save').onclick();assert.equal(cfg[48],3);
+ const leftUncap=uncaps()[0];leftUncap.checked=false;leftUncap.onchange();
+ await u.el('save').onclick();assert.equal(cfg[48],2);
+ assert.ok(!u.el('controls').querySelector('details input[data-field="stick_right_inner"]'));
+ nav('touch');assert.ok(!u.el('controls').querySelector('input[data-field="gyro_invert_flags"]'));
+ fresh=true;await u.tick(100,100);assert.equal(u.el('left-axis').textContent,'11 / 22');
+ nav('remap');assert.equal(u.el('mapping-source').options.length,31);
+ assert.equal(diagram.parentElement,u.el('controls'));
+ const pickSource=part=>u.el('art').onclick({target:u.el('art').querySelector('[data-part="'+part+'"]')});
+ const chooseOutput=(node,key)=>diagram[key?'onkeydown':'onclick']({type:key?'keydown':'click',target:node,key,preventDefault(){}});
+ const writesBeforeEdit=u.sent.length;
+ pickSource('touchpad');assert.equal(u.el('mapping-source').value,'13');
+ assert.equal(u.el('xbox-target').value,'13');
+ pickSource('cross');assert.equal(u.el('mapping-source').value,'1');
+ const target=u.el('xbox-target');assert.equal(target.options[0].textContent,'X');
+ chooseOutput(button(13),'Enter');
+ assert.equal(target.value,'2');assert.equal(button(13).getAttribute('aria-pressed'),'true');
+ assert.match(u.el('xm-route').textContent,/→ B$/);
+ chooseOutput(diagram.querySelector('[data-xb-axis="LT"]'));
+ assert.equal(target.value,'6');assert.match(u.el('xm-route').textContent,/→ LT$/);
+ assert.equal(button(13).getAttribute('aria-pressed'),'false');
+ target.value='2';target.onchange();assert.equal(button(13).getAttribute('aria-pressed'),'true');
+ assert.equal(u.sent.length,writesBeforeEdit);
+ assert.equal(u.el('pc-ds').disabled,true);
+ await u.el('revert').onclick();
+ assert.equal(u.el('pc-ds').disabled,false);
+ pickSource('cross');chooseOutput(button(13));
+ await u.el('save').onclick();
+ const mapWrite=u.sent.filter(([id,p])=>id===0xfb&&p[0]===1).at(-1);
+ assert.equal(mapWrite[1][2+4+1],2);
+ assert.equal(u.el('save').disabled,true);
+ await u.el('reload').onclick();
+ assert.equal(u.el('xbox-target').value,'2');
+ assert.match(u.el('xm-route').textContent,/→ B$/);
+ nav('sticks');assert.equal(diagram.parentElement.classList.contains('hero'),true);
+ assert.equal(button(13).hasAttribute('role'),false);
+ const returning=u.el('pc-ds').onclick();assert.equal(status.textContent,wait);
+ await returning;assert.equal(cfg[53],0);
+ u.device.vendorId=1356;u.device.productId=3302;
+ await u.el('connect').onclick();
+ assert.equal(u.el('pc-ds').getAttribute('aria-pressed'),'true');
+ u.disconnect();assert.equal(track.dataset.mode,'unknown');
+});
+test('legacy receiver keeps its settings and has no web mode switch',async()=>{
+ const u=ui();await u.el('connect').onclick();
+ assert.equal(u.el('pc-xbox').disabled,true);
+ await u.el('pc-xbox').onclick();
+ assert.equal(u.sent.filter(([id])=>id===0xf6).length,0);
+});
+test('unconfirmed mode write never requests a restart',async()=>{
+ const u=ui({version:17}),read=u.device.receiveFeatureReport.bind(u.device);
+ const config=new Uint8Array(62);config.set(u.cfg());
+ u.device.receiveFeatureReport=async id=>{
+  if(id===0xf7)return view(id,config);
+  if(id===0xf8)return view(id,[...new TextEncoder().encode('LCT616-DS5 3.18H-oc117-v1'),0,1,2,3,4,5,6,7,8]);
+  return read(id);
+ };
+ const send=u.device.sendFeatureReport.bind(u.device);
+ u.device.sendFeatureReport=async(id,p)=>{await send(id,p);if(id===0xf6&&p[0]===1)config.set(p.slice(1,63))};
+ await u.el('connect').onclick();await u.el('pc-xbox').onclick();
+ assert.deepEqual(u.sent.filter(([id])=>id===0xf6).map(([,p])=>p[0]),[1,2]);
+ assert.equal(u.device.opened,true);
+ assert.equal(u.el('pc-mode-status').classList.contains('switching'),false);
 });

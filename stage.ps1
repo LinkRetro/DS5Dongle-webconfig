@@ -24,6 +24,8 @@ if (-not (Test-Path $index)) { throw "找不到 index.html，请先运行 .\rele
 New-Item -ItemType Directory -Force -Path $Target | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $Target 'firmware') | Out-Null
 Copy-Item $index (Join-Path $Target 'index.html') -Force
+Copy-Item (Join-Path $web 'LICENSES.txt') $Target -Force
+Copy-Item (Join-Path $web 'firmware\policy.json') (Join-Path $Target 'firmware') -Force
 
 $pattern = '^(index\.json|ds5dongle-.*\.bin|boot2_.*\.bin|partition\.bin|release\.json|package\.json|SHA256SUMS\.txt)$'
 foreach ($b in 'v1', 'v12') {

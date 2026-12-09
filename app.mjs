@@ -127,8 +127,13 @@ function applyI18n(){
  applyPhrases(document.body);
  paintLocalized($('panel-title'),msg(NAV_KEYS[page]));
  paintMappingSource();
+ if(page==='remap'&&isXbox())paintXboxMapping();
 }
 let device=null,baseline=null,draft={},page='feel',busy=false,epoch=0,profile=0,activeProfile=null,table=null,mapDirty=false,lastInput=0,lastPaint=0,tableBaseline=null,telemetry=null,restartNeeded=false;
+let boardId=null, pendingMode=null, switchingMode=false;
+const isXbox=(d=device)=>d?.vendorId===0x045e;
+const modeCapable=()=>baseline?.xbox_l4_target!==undefined && !!boardId;
+let hasXboxSample=false;
 let stickParts=[],visualInputActive=false,showingEdge=false,edgePreviewSupported=false,edgeTagStreak=0;
 /* 连续多少帧命中 preview tag 才认定 Edge（500Hz 下 10 帧≈20ms，用户无感，误判概率可忽略） */
 const EDGE_TAG_STREAK=10;
@@ -138,7 +143,7 @@ const edgeSources=[
 ];
 const edgeTargets=[msg('edge_target_none'),'L3','R3',msg('map_cross'),msg('map_circle'),msg('map_square'),msg('map_triangle'),'L1','R1','L2','R2','Create','Options'];
 function edgeSource(index){return edgeSources[index-sourceParts.length]}
-function edgeMappingAvailable(){return edgeSources.every(({key})=>baseline?.[key]!==undefined)}
+function edgeMappingAvailable(){return showingEdge&&edgeSources.every(({key})=>baseline?.[key]!==undefined)}
 
 let remapSource=0;
 let triggerSide='left',triggerHighlight=null;
@@ -152,10 +157,10 @@ try{const saved=JSON.parse(localStorage.getItem(triggerPresetKey));if(validTrigg
 const sourceParts=['square','cross','circle','triangle','l1','r1','l2','r2','create','options','stick-l','stick-r','ps','touchpad','mute','dpad-up','dpad-down','dpad-left','dpad-right',...Array(12).fill('touchpad')];
 function paintTriggerHint(){
  const hint=$('art-trigger-hint');
- if(hint)paintLocalized(hint,page==='remap'?msg('phrase.select_l2_or_r2_on_the_diagram'):msg('phrase.select_l2_or_r2_on_the_diagram_2'));
+ if(hint)paintLocalized(hint,page==='remap'||isXbox()?msg('phrase.select_l2_or_r2_on_the_diagram'):msg('phrase.select_l2_or_r2_on_the_diagram_2'));
  for(const part of $('art').querySelectorAll('[data-part="l2"],[data-part="r2"]')){
   const name=part.dataset.part.toUpperCase();
-  const label=page==='remap'?msg('phrase.select_as_mapping_source'):msg('phrase.open_trigger_settings');
+  const label=page==='remap'||isXbox()?msg('phrase.select_as_mapping_source'):msg('phrase.open_trigger_settings');
   paintLocalized(part,msg('trigger_action',{button:name,label}),'aria-label');
   let title=part.querySelector('title');
   if(!title){title=document.createElementNS('http://www.w3.org/2000/svg','title');part.prepend(title)}
@@ -342,13 +347,17 @@ const names=[
  ...touchActions.map(action=>msg('map_left_zone',{action})),
  ...touchActions.map(action=>msg('map_right_zone',{action})),
 ];
+const xboxTargets=['X','A','B','Y','LB','RB','LT','RT','Back','Start','LS','RS','Guide',null,null,'↑','↓','←','→'];
+const xboxBitLabels=['↑','↓','←','→','Start','Back','LS','RS','LB','RB','Guide',null,'A','B','X','Y'];
+const xboxPaddleLabels=[msg('xm_no_output'),'LS','RS','A','B','X','Y','LB','RB','LT','RT','Back','Start'];
+const xboxFigure=$('xm-controller');
 const specs={
  vision:[],motion:[],
  sticks:[['stick_left_inner',msg('phrase.left_stick_inner_deadzone'),msg('phrase.ignore_small_movements_near_the_center'),0,30,1],['stick_left_outer',msg('phrase.left_stick_outer_deadzone'),msg('phrase.reach_full_output_earlier'),0,30,1],['stick_left_anti',msg('phrase.stick_anti_deadzone'),msg('phrase.ignore_small_movements_near_the_center_keep_minimum_output'),0,30,1],['stick_left_curve',msg('phrase.stick_curve'),msg('phrase.100_is_linear_below_is_softer_near_the_center'),50,200,1],['stick_left_diag',msg('phrase.stick_diagonal'),msg('phrase.compensate_the_radial_shrink_at_45_degrees'),0,100,1],['stick_left_restrict',msg('phrase.stick_axis_restrict'),msg('phrase.remove_slack_before_an_axis_responds'),0,30,1],['stick_flags',msg('phrase.uncap_outer_radius'),msg('phrase.allow_full_deflection_even_with_outer_trim')],['stick_right_inner',msg('phrase.right_stick_inner_deadzone'),msg('phrase.ignore_small_movements_near_the_center'),0,30,1],['stick_right_outer',msg('phrase.right_stick_outer_deadzone'),msg('phrase.reach_full_output_earlier'),0,30,1],['stick_right_anti',msg('phrase.stick_anti_deadzone'),msg('phrase.ignore_small_movements_near_the_center_keep_minimum_output'),0,30,1],['stick_right_curve',msg('phrase.stick_curve'),msg('phrase.100_is_linear_below_is_softer_near_the_center'),50,200,1],['stick_right_diag',msg('phrase.stick_diagonal'),msg('phrase.compensate_the_radial_shrink_at_45_degrees'),0,100,1],['stick_right_restrict',msg('phrase.stick_axis_restrict'),msg('phrase.remove_slack_before_an_axis_responds'),0,30,1],,],
 feel:[['haptics_gain',msg('phrase.haptic_strength'),'',1,2,.1],['trigger_reduce',msg('phrase.trigger_resistance'),msg('phrase.0_keeps_the_game_s_original_strength'),0,10,1]],
 audio:[['speaker_volume','扬声器音量','',0,100,1],['headset_volume','耳机音量','',0,100,1],['headset_mono',msg('audio_headset_output'),msg('audio_headset_output_hint'),[msg('audio_stereo'),msg('audio_mono')]],['mute_button_mode',msg('audio_mute_btn'),msg('audio_mute_btn_hint'),[msg('audio_mute_both'),msg('audio_mute_mic'),msg('audio_mute_out')]],['speaker_gain','扬声器增益','',0,7,1],['audio_buffer_length','音频缓冲','',16,128,1],['audio_haptic','音频转触觉','',['关闭','自动（游戏优先）','强制']],['disable_speaker','关闭扬声器编码'],['disable_mic','关闭麦克风透传'],['lock_volume','锁定音量','忽略电脑和游戏的音量调整。']],
 touch:[['tp_mode',msg('touch_mode'),'',[msg('control_off'),msg('touch_dpad'),msg('touch_left_mouse_right_dpad'),msg('touch_left_dpad_right_mouse'),msg('touch_zone_mapping')]],['tp_mouse_sensitivity',msg('touch_mouse_sensitivity'),'',1,32,1],['tp_block_raw',msg('touch_block_raw'),msg('touch_mapping_only')],['combo_window',msg('touch_combo_window'),msg('touch_combo_help'),0,50,1],['mask',msg('touch_cycle_modes'),msg('touch_cycle_help')],['gyro_aim_mode',msg('gyro_aim'),'',[msg('gyro_aim_off'),msg('gyro_aim_always'),msg('gyro_aim_hold')]],['gyro_sensitivity',msg('gyro_sens'),'',1,100,1],['gyro_sens_y',msg('gyro_sens_y'),'',1,100,1],['gyro_deadzone',msg('gyro_dead'),'',0,50,1]],
-device:[['controller_mode',msg('device_usb_mode'),msg('device_restart_required'),['DualSense','DualSense Edge',msg('device_auto_detect')]],['polling_rate_mode',msg('device_polling'),msg('device_polling_help'),['500 Hz','1 kHz',msg('device_polling_realtime')]],['inactive_time',msg('device_idle_disconnect'),msg('device_idle_help'),0,60,1],['idle_save',msg('device_radio_saving'),msg('device_radio_help')],['enable_wake',msg('device_ps_wake')],['ps_shortcut_enabled',msg('device_ps_shortcuts'),msg('device_ps_shortcuts_help')],['enable_usb_sn',msg('device_usb_serial'),msg('device_restart_required')],['usb_stealth',msg('device_hide_usb'),msg('device_hide_usb_help')],['auto_stealth',msg('auto_stealth'),msg('auto_stealth_hint'),[msg('auto_stealth_off'),msg('auto_stealth_audio'),msg('auto_stealth_usb')]],['output_mode',msg('output_mode'),msg('output_mode_hint'),[msg('output_mode_ds5'),msg('output_mode_xinput')]],['disable_led',msg('device_led_timeout'),msg('device_led_help')]]};
+device:[['controller_mode',msg('device_usb_mode'),msg('device_restart_required'),['DualSense','DualSense Edge',msg('device_auto_detect')]],['polling_rate_mode',msg('device_polling'),msg('device_polling_help'),['500 Hz','1 kHz',msg('device_polling_realtime')]],['inactive_time',msg('device_idle_disconnect'),msg('device_idle_help'),0,60,1],['idle_save',msg('device_radio_saving'),msg('device_radio_help')],['enable_wake',msg('device_ps_wake')],['ps_shortcut_enabled',msg('device_ps_shortcuts'),msg('device_ps_shortcuts_help')],['enable_usb_sn',msg('device_usb_serial'),msg('device_restart_required')],['usb_stealth',msg('device_hide_usb'),msg('device_hide_usb_help')],['auto_stealth',msg('auto_stealth'),msg('auto_stealth_hint'),[msg('auto_stealth_off'),msg('auto_stealth_audio'),msg('auto_stealth_usb')]],['disable_led',msg('device_led_timeout'),msg('device_led_help')]]};
 function val(k){return k in draft?draft[k]:baseline?.[k]}
 const restartDevices=new WeakSet();
 const restartFields=new Set(['polling_rate_mode','controller_mode','enable_usb_sn','ps_shortcut_enabled','usb_stealth','tp_mode','enable_wake']);
@@ -367,7 +376,7 @@ function paintQuickActions(){
  const muteLed=telemetry&&telemetry.length>58?telemetry[58]:0;
  {const badge=$('mute-status');if(badge){badge.hidden=!muteLed;if(muteLed)paintLocalized(badge,msg('mic_muted_badge'));badge.dataset.on=muteLed?'1':'0'}
   const mutePart=$('art')?.querySelector('[data-part="mute"]');if(mutePart)mutePart.classList.toggle('muted',!!muteLed);}
-  const ready=!!device&&!busy&&state===7;
+  const ready=!!device&&!isXbox()&&!busy&&state===7;
  const labels={rumble:'qa_rumble',trigger:'phrase.test_both_triggers',lights:'qa_lights'};
   document.querySelectorAll('#controls button[data-hid="true"]').forEach(b=>b.disabled=!ready);
  for(const [id,key] of Object.entries(labels)){
@@ -382,7 +391,7 @@ const hex2=n=>(n??255).toString(16).padStart(2,'0');
 function paintHeroColor(){
  const wrap=$('qa-color-wrap'),input=$('qa-color'),label=$('qa-color-label');
  if(!wrap||!input)return;
- wrap.hidden=!device;
+ wrap.hidden=!device||isXbox();
  if(label){paintLocalized(label,msg('lightbar_preview'))}
  const hex=connectionColorHex();
  if(input.value.toLowerCase()!==hex.toLowerCase())input.value=hex;
@@ -492,6 +501,20 @@ function paintRemapStatus(){
 }
 function refresh(){
  const enabled=!!device&&!busy;
+ // Keep the last confirmed position while the same receiver re-enumerates.
+ const modeName=device?(isXbox()?'xbox':'ds'):pendingMode?(pendingMode.mode?'ds':'xbox'):'unknown';
+ $('pc-mode-switch').dataset.mode=modeName;
+ for(const [id,name] of [['pc-ds','ds'],['pc-xbox','xbox']]){
+  const button=$(id),active=modeName===name;
+  button.setAttribute('aria-pressed',String(active));
+  button.disabled=!enabled||!modeCapable()||active||dirty()||!!triggerPresetDraft||!!flashSession?.isBusy();
+ }
+ const modeStatus=$('pc-mode-status');
+ modeStatus.classList.toggle('switching',switchingMode||!!pendingMode);
+ const wait=msg('xm_wait');
+ paintLocalized(modeStatus,pendingMode&&!device?msg('joined_status',{first:wait,second:msg('xm_reconnect')}):
+   switchingMode||pendingMode?wait:!device?msg('remap_connect'):
+   !modeCapable()?msg('xm_upgrade'):dirty()||triggerPresetDraft?msg('xm_dirty'):msg('xm_hint'));
  /* After a disconnect baseline/table are null; computing the change count then
   * used to throw and leave every control (and the exclusive queue) stuck. */
  let count=0;mapDirty=false;
@@ -516,7 +539,7 @@ function refresh(){
  paintLocalized($('save'),busy?msg('phrase.working'):scoped?msg('phrase.save_this_page'):msg('apply'));
  document.querySelectorAll('#controls input,#controls select,#controls button').forEach(e=>e.disabled=!enabled);
  document.querySelectorAll('#controls [data-local-test]').forEach(e=>e.disabled=busy);
- paintConnection();
+ paintConnection();if(isXbox()&&page==='sticks')refreshRumblePads();
  if(page==='remap'){
   paintRemapStatus();
   if(!table){
@@ -526,6 +549,7 @@ function refresh(){
     const target=$('edge-map-target');if(target)target.disabled=false;
    }
   }
+  if(isXbox())paintXboxMapping();
  }
   if(page==='flash'){
    const board=$('fw-board'),versions=$('fw-version'),go=document.querySelector('.fw-open');
@@ -556,15 +580,15 @@ function scheduleAudioApply(){
 function set(k,v){const same=k==='haptics_gain'?Math.fround(v)===Math.fround(baseline?.[k]):v===baseline?.[k];if(same)delete draft[k];else draft[k]=v;refresh();if(k.startsWith('led_'))paintLight();else if(audioLiveKeys.has(k))scheduleAudioApply()}
 function option(select,value,label,translateLegacy=true){const o=document.createElement('option');o.value=value;if(!translateLegacy)o.setAttribute('translate','no');paintLocalized(o,translateLegacy?bindCopy(label):label);select.append(o)}
 function row(label,hint,group=false){const r=document.createElement(group?'div':'label');if(group){r.setAttribute('role','group');paintLocalized(r,bindCopy(label),'aria-label')}r.className='row';const s=document.createElement('span');const caption=document.createElement('span');paintLocalized(caption,bindCopy(label));s.append(caption);if(hint){const h=document.createElement('small');paintLocalized(h,bindCopy(hint));s.append(h)}r.append(s);return r}
-function render(){renderPanel();applyPhrases(document.body)}
-function paintOutputModeNotice(){
- const el=document.getElementById('output-mode-notice');
- if(!el)return;
- const xinput=Number(val('output_mode')??0)===1;
- el.hidden=!xinput;
+const dsOnlyPages=['feel','audio','vision','motion'];
+function render(){
+ for(const button of document.querySelectorAll('.nav [data-page]'))
+  button.hidden=isXbox()&&dsOnlyPages.includes(button.dataset.page);
+ if(isXbox()&&dsOnlyPages.includes(page))page='sticks';
+ document.body.classList.toggle('xbox-mode',isXbox());
+ renderPanel();applyPhrases(document.body);
 }
-
-function renderPanel(){ if(flashSession?.isBusy()&&page!=='flash'){page='flash';say('正在烧录，请等待完成后切换分类');return}document.body.dataset.page=page;paintMappingSource();paintLocalized($('panel-title'),msg(NAV_KEYS[page]));paintLocalized($('panel-sub'),page==='flash'?msg('phrase.device_version_latest_local_firmware_browser_update'):page==='vision'?msg('phrase.preview_a_color_then_save_it_as'):page==='motion'?msg('phrase.diagnostic_settings_are_stored_in_this_browser'):scopedSavePages.has(page)?msg('phrase.tests_are_temporary_save_submits_only_this'):page==='about'?msg('phrase.oled_visual_language_bl616_protocol'):msg('phrase.changes_are_only_sent_when_you_click'));const box=$('controls');box.replaceChildren();document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
+function renderPanel(){ if(flashSession?.isBusy()&&page!=='flash'){page='flash';say('正在烧录，请等待完成后切换分类');return}if(xboxFigure.dataset.editor){delete xboxFigure.dataset.editor;resetXboxPicker();$('art').before(xboxFigure)}document.body.dataset.page=page;paintMappingSource();paintLocalized($('panel-title'),msg(NAV_KEYS[page]));paintLocalized($('panel-sub'),page==='flash'?msg('phrase.device_version_latest_local_firmware_browser_update'):page==='vision'?msg('phrase.preview_a_color_then_save_it_as'):page==='motion'?msg('phrase.diagnostic_settings_are_stored_in_this_browser'):scopedSavePages.has(page)?msg('phrase.tests_are_temporary_save_submits_only_this'):page==='about'?msg('phrase.oled_visual_language_bl616_protocol'):msg('phrase.changes_are_only_sent_when_you_click'));const box=$('controls');box.replaceChildren();document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
  if(page==='flash'){renderFirmware(box);refresh();return}
  if(page==='about'){
   const card=document.createElement('section');card.className='test-card';
@@ -584,21 +608,41 @@ function renderPanel(){ if(flashSession?.isBusy()&&page!=='flash'){page='flash';
     :!hasStick?msg('phrase.stick_deadzones_require_oc14_or_newer_firmware')
     :!hasWarp?msg('phrase.warp_params_need_oc15')
     :msg('phrase.the_diagram_and_coordinates_show_usb_output'));
+  if(isXbox())paintLocalized(p,msg('xm_shared_sticks'));
   box.append(p);
+ }
+ const advanced=page==='sticks'&&isXbox()?document.createElement('details'):null;
+ if(advanced){
+  const title=document.createElement('summary');paintLocalized(title,msg('xm_advanced'));advanced.append(title);
  }
  const inlineSettings=new Map();
  /* 未连接时不显示摇杆字段；连接后按固件实际具备的字段过滤 */
  /* Hide fields the connected firmware does not report: a page showing a setting
   * that the device silently drops is worse than not showing it at all. */
- const supported=([k])=>!(k in fields)||!baseline||(k in baseline);
+ const unavailableInXbox=['controller_mode','polling_rate_mode','enable_usb_sn','ps_shortcut_enabled','auto_stealth','gyro_aim_mode','gyro_sensitivity','gyro_sens_y','gyro_deadzone','tp_mouse_sensitivity','mask','tp_block_raw'];
+ const supported=([k])=>(!(k in fields)||!baseline||(k in baseline))&&(!isXbox()||!unavailableInXbox.includes(k));
  const pageSpecs=page==='sticks'
   ? (baseline?specs.sticks.filter(([k])=>k==='stick_flags'?('stick_left_curve' in baseline):(k in baseline)):[])
   : specs[page].filter(supported);
  for(const [k,label,hint,min,max,step]of pageSpecs){
+  if(k==='stick_flags'){
+   const group=row(label,hint,true);
+   for(const [bit,side] of [[1,'left_stick'],[2,'right_stick']]){
+    const hand=document.createElement('label'),toggle=document.createElement('input'),caption=document.createElement('span');
+    toggle.type='checkbox';toggle.checked=!!(val(k)&bit);toggle.dataset.stickBit=String(bit);
+    toggle.onchange=()=>set(k,toggle.checked?(val(k)|bit):(val(k)&~bit));
+    paintLocalized(caption,msg(side));hand.append(toggle,caption);group.append(hand);
+   }
+   (advanced??box).append(group);continue;
+  }
   if(k==='mask'){const g=document.createElement('fieldset');g.className='row';const title=document.createElement('span');const caption=document.createElement('span');paintLocalized(caption,label);title.append(caption);const help=document.createElement('small');paintLocalized(help,hint);title.append(help);g.append(title);const choices=document.createElement('div');[msg('control_off'),msg('touch_dpad'),msg('touch_left_mouse'),msg('touch_right_mouse'),msg('touch_zones')].forEach((choice,i)=>{const l=document.createElement('label');l.style.display='block';const c=document.createElement('input');c.type='checkbox';c.checked=!!(val('tp_mode_enabled_mask')&(1<<i));c.onchange=()=>{let mask=val('tp_mode_enabled_mask')??1;mask=c.checked?mask|(1<<i):mask&~(1<<i);if(!mask){c.checked=true;say(msg('touch_keep_mode'));return}set('tp_mode_enabled_mask',mask)};const caption=document.createElement('span');paintLocalized(caption,choice);l.append(c,caption);choices.append(l)});g.append(choices);box.append(g);continue}
   const r=row(label,hint,min!==undefined&&!Array.isArray(min));let c;
   if(k==='color'){c=document.createElement('input');c.type='color';c.value='#'+['led_r','led_g','led_b'].map(n=>(val(n)??255).toString(16).padStart(2,'0')).join('');c.oninput=()=>['led_r','led_g','led_b'].forEach((n,i)=>set(n,parseInt(c.value.slice(1+i*2,3+i*2),16)))}
-  else if(Array.isArray(min)){c=document.createElement('select');min.forEach((t,i)=>option(c,i,t));c.value=val(k)??0;c.onchange=()=>{set(k,Number(c.value));if(k==='output_mode')paintOutputModeNotice()}}
+  else if(Array.isArray(min)){c=document.createElement('select');min.forEach((t,i)=>{
+   if(isXbox()&&k==='tp_mode'&&(i===2||i===3)){
+    if(i===val(k)){option(c,i,msg('xm_touch_partial'));c.lastElementChild.disabled=true}
+   }else option(c,i,t);
+  });c.value=val(k)??0;c.onchange=()=>{set(k,Number(c.value))}}
   else if(min!==undefined){
    r.classList.add('range-row');c=document.createElement('div');c.className='range-control';
    const slider=document.createElement('input'),number=document.createElement('input');
@@ -609,9 +653,14 @@ function renderPanel(){ if(flashSession?.isBusy()&&page!=='flash'){page='flash';
    c.append(slider,number)
   }
   else{c=document.createElement('input');c.type='checkbox';c.checked=!!val(k);c.onchange=()=>set(k,+c.checked)}r.append(c);
-  if(page==='feel')inlineSettings.set(k,r);else box.append(r)
+  if(page==='feel')inlineSettings.set(k,r);else if(advanced&&!k.endsWith('_inner'))advanced.append(r);else box.append(r)
  }
-  if(page==='touch'&&baseline&&('gyro_invert_flags' in baseline)){
+  if(advanced)box.append(advanced);
+  if(advanced){
+   const live=document.createElement('details'),title=document.createElement('summary');
+   paintLocalized(title,msg('xm_live_output'));live.append(title);renderXboxTest(live);box.append(live);
+  }
+  if(page==='touch'&&!isXbox()&&baseline&&('gyro_invert_flags' in baseline)){
    const flagsOf=()=>val('gyro_invert_flags')??0;
    const axisToggle=(bit,labelKey)=>{
     const wrap=document.createElement('label');wrap.className='row';
@@ -634,14 +683,6 @@ function renderPanel(){ if(flashSession?.isBusy()&&page!=='flash'){page='flash';
   paintLocalized(selfHint,msg('device_selfcheck_hint'));
   self.onclick=()=>{keyDebugFrames=20;say(msg('device_selfcheck_on'))};
   box.append(self,selfHint);
-  /* 当前为 XInput 兼容模式时，必须在页面顶部明确告知代价与切回方法。
-   * 这是减少“切过去回不来/以为设备坏了”类投诉的第一道防线。 */
-  const notice=document.createElement('div');notice.id='output-mode-notice';notice.className='mode-notice';
-  paintLocalized(notice,msg('output_mode_notice'));box.prepend(notice);
-  const modes=document.createElement('details');modes.className='latency-panel';modes.id='output-mode-help';
-  modes.innerHTML='<summary data-i18n="output_mode_details_title"></summary><p data-i18n="output_mode_details_body"></p>';
-  box.append(modes);
-  paintOutputModeNotice();
   const diagnostics=document.createElement('details');diagnostics.className='latency-panel';
   diagnostics.innerHTML='<summary data-i18n="device_latency">诊断 · 板内蓝牙输入至 USB 提交完成</summary><p id="latency-state"></p><div class="latency-grid"><div><span data-i18n="device_latency_last">最新</span><strong id="latency-last">—</strong></div><div><span data-i18n="device_latency_average">平均</span><strong id="latency-average">—</strong></div><div><span data-i18n="device_latency_max">最大</span><strong id="latency-max">—</strong></div></div><p class="hint" id="latency-detail"></p>';
   box.append(diagnostics);paintLatency(telemetry);
@@ -886,11 +927,13 @@ function clearInput(){lastInput=0;lastPaint=0;touchTrail=[];for(const d of touch
 const savedDrafts=new WeakMap();
 function disconnected(){
  /* Drop the cached link quality: bars must not stay green with no controller. */
- lastLinkQuality=0;paintLinkStatus(null);
- gyroBase=null;gyroRaw=null;gyroSmooth=null;gyroBias=null;gyroBiasFrames=0;accSmooth=null;void stopTests();epoch++;if(device){if(dirty())savedDrafts.set(device,{draft,profile,table:mapDirty?table.slice():null});device.removeEventListener('inputreport',onInput)}device=null;firmwareVersion=null;setControllerArt(false);paintLocalized($('version'),msg('console_name'));paintFirmware();baseline=null;draft={};table=null;tableBaseline=null;telemetry=null;mapDirty=false;restartNeeded=false;clearInput();render()}
+ lastLinkQuality=0;hasXboxSample=false;paintLinkStatus(null);
+ gyroBase=null;gyroRaw=null;gyroSmooth=null;gyroBias=null;gyroBiasFrames=0;accSmooth=null;void stopTests();epoch++;if(device){if(dirty())savedDrafts.set(device,{draft,profile,table:mapDirty?table.slice():null});device.removeEventListener('inputreport',onInput)}device=null;boardId=null;firmwareVersion=null;setControllerArt(false);paintLocalized($('version'),msg('console_name'));paintFirmware();baseline=null;draft={};table=null;tableBaseline=null;telemetry=null;mapDirty=false;restartNeeded=false;clearInput();render()}
 async function load(){const cfg=decode(await readCfg());const m=await readTable(profile);baseline=cfg;draft={};table=m.table;tableBaseline=m.table.slice();mapDirty=false;render()}
 const HID_FILTERS=[{vendorId:0x054c,productId:0x0ce6},{vendorId:0x054c,productId:0x0df2},{vendorId:0x045e,productId:0x02fd},{vendorId:0x045e,productId:0x028e}];   /* XInput 模式（配置 HID 接口） */
-const pickConfigDevice=list=>list?.find(d=>d.collections.some(c=>c.featureReports.some(r=>r.reportId===0xf7)));
+const configDevices=list=>(list??[]).filter(d=>(!pendingMode||Number(isXbox(d))===pendingMode.mode)&&
+ d.collections.some(c=>c.featureReports?.some(r=>r.reportId===0xf7)));
+const pickConfigDevice=list=>configDevices(list)[0];
 async function attachDevice(d){
  if(!d)throw Error('未选择包含配置报告的接收器接口');
  lastColorWrite=null;colorSaveFailed=false;
@@ -900,22 +943,38 @@ async function attachDevice(d){
   if(!d.opened)await step('打开接收器',()=>{const opening=d.open();opening.then(()=>{if(expired)void d.close().catch(()=>{})},()=>{});return opening});
   if(PRODUCTION_AUTH){await step('验证设备身份',()=>authenticateHid(d,AUTH_AUTHORITY));say('设备身份验证通过')}
   const v=payload(await step('读取固件信息',()=>d.receiveFeatureReport(0xf8)),0xf8,1);const fw=new TextDecoder().decode(v).replace(/\0.*$/s,'');if(!/^(LCT616|M0S|BL618)-DS5 /.test(fw))throw Error('这不是本工程支持的 BL616 接收器');
+  const end=v.indexOf(0);
+  const id=end>=0&&v.length>=end+9&&v.slice(end+1,end+9).some(n=>n!==0)?Array.from(v.slice(end+1,end+9),n=>n.toString(16).padStart(2,'0')).join(''):null;
+  if(pendingMode && (id!==pendingMode.id || Number(isXbox(d))!==pendingMode.mode))
+    throw Error(messageText(msg('xm_wrong_device')));
   const cfg=decode(await step('读取配置',()=>d.receiveFeatureReport(0xf7)));
+   if(pendingMode && cfg.output_mode!==pendingMode.mode)throw Error(messageText(msg('xm_wrong_device')));
    let m=null,mapError=null;
    try{
     await step('选择映射组',()=>d.sendFeatureReport(0xfb,command(3,[profile],127)));
     m=remapRead(await step('读取按键映射',()=>d.receiveFeatureReport(0xfb)),profile);activeProfile=m.active;
+    if((isXbox(d)||pendingMode)&&!savedDrafts.has(d)&&m.active!==profile){
+     const active=m.active;
+     await step('选择映射组',()=>d.sendFeatureReport(0xfb,command(3,[active],127)));
+     m=remapRead(await step('读取按键映射',()=>d.receiveFeatureReport(0xfb)),active);
+     profile=active;
+    }
    }catch(e){if(epoch!==connectionEpoch||!d.opened)throw e;mapError=e}
    const pending=savedDrafts.get(d);
-   device=d;firmwareVersion=fw;edgePreviewSupported=Number(fw.match(/-oc(\d+)/)?.[1])>=108;paintFirmware();baseline=cfg;draft=pending?.draft??{};table=m?.table??null;tableBaseline=table?.slice()??null;if(m){if(pending?.table&&pending.profile===profile)table=pending.table;savedDrafts.delete(d)}mapDirty=false;restartNeeded=restartDevices.has(d);epoch++;render();d.addEventListener('inputreport',onInput);paintLocalized($('version'),fw);setControllerArt(d.productId===0x0df2);say(mapError?'已连接，但映射读取失败：'+mapError.message:pending?'已恢复此接收器的未保存草稿。':'已读取当前设置。修改后点击应用并保存。',mapError?'error':'info');return true;
+   const switched=!!pendingMode;
+   if(isXbox(d))page='sticks';else if(switched)page='remap';
+   pendingMode=null;boardId=id;
+   device=d;firmwareVersion=fw;edgePreviewSupported=Number(fw.match(/-oc(\d+)/)?.[1])>=108;paintFirmware();baseline=cfg;draft=pending?.draft??{};table=m?.table??null;tableBaseline=table?.slice()??null;if(m){if(pending?.table&&pending.profile===profile)table=pending.table;savedDrafts.delete(d)}mapDirty=false;restartNeeded=restartDevices.has(d);epoch++;render();d.addEventListener('inputreport',onInput);paintLocalized($('version'),fw);setControllerArt(d.productId===0x0df2);say(mapError?'已连接，但映射读取失败：'+mapError.message:pending?'已恢复此接收器的未保存草稿。':'已读取当前设置。修改后点击应用并保存。',mapError?'error':'info');if(switched&&!mapError)say(msg('xm_confirmed',{mode:isXbox(d)?'XInput':'DualSense'}));return true;
  }catch(e){expired=true;disconnected();if(d.opened)await hidWait(d.close(),'关闭设备接口',500).catch(()=>{});throw e}
 }
 /* 浏览器已经记住授权时，无需点击即可静默重连（老用户零操作） */
 async function autoReconnect(){
- if(device)return false;
+ if(device||busy)return false;
  if(!navigator.hid?.getDevices)return false;
  let known=[];try{known=await navigator.hid.getDevices()}catch{return false}
- const d=pickConfigDevice(known);
+ if(device||busy)return false;
+ const matches=configDevices(known);
+ const d=matches.length===1?matches[0]:null;
  if(!d)return false;
  try{await exclusive(()=>attachDevice(d));return Boolean(device)}catch{return false}
 }
@@ -926,9 +985,9 @@ $('connect').onclick=()=>exclusive(async()=>{
     没有再弹选择器；两者都没有时给出明确提示，而不是静默无反应。 */
  let known=[];
  try{known=await navigator.hid.getDevices()}catch{}
- let target=pickConfigDevice(known);
+ let target=pendingMode?null:pickConfigDevice(known);
  if(!target){
-  const picked=await navigator.hid.requestDevice({filters:HID_FILTERS});
+  const picked=await navigator.hid.requestDevice({filters:HID_FILTERS.filter(f=>!pendingMode||Number(isXbox(f))===pendingMode.mode)});
   target=pickConfigDevice(picked);
  }
  if(!target)throw Error(msg('dongle_not_found_hint'));
@@ -1034,14 +1093,61 @@ $('save').onclick=()=>{
   }catch(e){if(browserSaved)throw Error('测试参数已保存到此浏览器。接收器：'+(e.message??e));throw e}
  });
 };
-$('reboot').onclick=()=>exclusive(async()=>{
+async function rebootConnected(){
  const d=device,myEpoch=epoch;
  await hidWait(stopTests(),'停止测试');
  const check=()=>{if(device!==d||epoch!==myEpoch)throw Error('设备已断开，重启流程已取消')};
  await restartReceiver({read:async()=>{check();return payload(await hidWait(d.receiveFeatureReport(0xf9),'读取断开状态',1000),0xf9,17)},send:async cmd=>{check();await hidWait(d.sendFeatureReport(0xf6,command(cmd)),'发送重启流程指令',1000)},notify:say});
  restartDevices.delete(d);disconnected();if(d.opened)await hidWait(d.close(),'关闭设备接口',500).catch(()=>{});
- say(msg('phrase.controller_disconnected_and_restart_requested_click_connect'));
-});
+ say(pendingMode?msg('xm_reconnect'):msg('phrase.controller_disconnected_and_restart_requested_click_connect'));
+}
+$('reboot').onclick=()=>exclusive(rebootConnected);
+
+async function switchOutput(mode){
+ if(!modeCapable()||Number(isXbox())===mode||dirty()||triggerPresetDraft||flashSession?.isBusy())return;
+ const session=saveSession(),expected={id:boardId,mode};
+ switchingMode=true;
+ try{
+  refresh();
+  await stopBeforeSave(session.check);
+  const result=await writeSettings({output_mode:mode},session);
+  if(!result.confirmed)throw Error(messageText(msg('xm_unconfirmed')));
+  baseline=result.readback;
+  pendingMode=expected;
+  await rebootConnected();
+ }catch(error){if(device)pendingMode=null;throw error}
+ finally{switchingMode=false}
+ // Only a freshly enumerated, previously authorised device is opened silently.
+ // The chooser remains available for first-time permission in the other mode.
+ setTimeout(()=>{if(!device&&pendingMode===expected)void autoReconnect()},1800);
+}
+$('pc-ds').onclick=()=>exclusive(()=>switchOutput(0));
+$('pc-xbox').onclick=()=>exclusive(()=>switchOutput(1));
+const modeSwitch=$('pc-mode-switch');
+let modeDrag=null;
+modeSwitch.onpointerdown=e=>{
+ if(!e.isPrimary||e.button!==0||modeSwitch.querySelectorAll('button:enabled').length===0)return;
+ modeDrag={id:e.pointerId,start:e.clientX,captured:false};
+};
+modeSwitch.onpointermove=e=>{
+ if(modeDrag?.id!==e.pointerId||modeDrag.captured||Math.abs(e.clientX-modeDrag.start)<8)return;
+ modeSwitch.setPointerCapture(e.pointerId);
+ modeDrag.captured=true;
+};
+modeSwitch.onpointerleave=()=>{if(!modeDrag?.captured)modeDrag=null};
+modeSwitch.onpointercancel=modeSwitch.onlostpointercapture=()=>{modeDrag=null};
+modeSwitch.onpointerup=e=>{
+ if(modeDrag?.id!==e.pointerId)return;
+ const dragged=modeDrag.captured;
+ modeDrag=null;
+ if(!dragged)return;
+ // Capture routes the following native click to the group, not either button.
+ const rect=modeSwitch.getBoundingClientRect();
+ if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)return;
+ const target=$(e.clientX<rect.left+rect.width/2?'pc-ds':'pc-xbox');
+ if(!target.disabled)target.click();
+};
+navigator.hid?.addEventListener('connect',()=>{if(pendingMode&&!busy&&!device)void autoReconnect()});
 
 /* Common HID keyboard usages offered in the dropdown (name · usage id). */
 const HID_KEYS=(()=>{
@@ -1074,6 +1180,135 @@ function hidKeyFromEvent(ev){
  if(f)return{mod,code:57+Number(f[1])};
  return null;
 }
+function renderXboxPreview(box){
+  const preview=document.createElement('section');preview.className='test-card xbox-preview';
+  for(const [id,title] of [['physical','DualSense'],['output','Xbox · XInput']]){
+   const col=document.createElement('div'),label=document.createElement('strong'),value=document.createElement('output');
+   label.textContent=title;value.id='xm-'+id;value.textContent='—';col.append(label,value);preview.append(col);
+  }
+  box.append(preview);
+}
+
+function renderXboxTest(box){
+ if(activeProfile!==null&&table){
+  const group=document.createElement('p');paintLocalized(group,msg('xm_active_group',{n:activeProfile+1}));box.append(group);
+ }
+ renderXboxPreview(box);
+ const axes=document.createElement('section');axes.className='test-card xbox-axes';
+ for(const [i,side] of ['left_stick','right_stick'].entries()){
+  const col=document.createElement('div'),label=document.createElement('strong'),disc=document.createElement('div');
+  paintLocalized(label,msg(side));disc.className='xbox-disc';
+  const dot=document.createElement('i');dot.id='xm-dot-'+i;dot.hidden=true;disc.append(dot);
+  const value=document.createElement('output');value.id='xm-axis-'+i;value.textContent='—';
+  col.append(label,disc,value);axes.append(col);
+ }
+ box.append(axes);
+ const triggers=document.createElement('section');triggers.className='test-card';
+ for(const name of ['LT','RT']){
+  const label=document.createElement('label');label.className='xbox-trigger';label.append(name);
+  const bar=document.createElement('progress');bar.id='xm-bar-'+name;bar.max=255;bar.value=0;
+  const val=document.createElement('output');val.id='xm-val-'+name;val.textContent='—';label.append(bar,val);triggers.append(label);
+ }
+ box.append(triggers);
+ const rumble=document.createElement('section');rumble.className='test-card';
+ const r=row(msg('qa_rumble'),msg('xm_rumble_help')),picker=document.createElement('select');
+ picker.id='xm-rumble-pad';picker.onchange=()=>{refreshRumblePads()};r.append(picker);rumble.append(r);
+ for(const [id,key] of [['low','xm_low'],['high','xm_high']]){
+  const btn=document.createElement('button');btn.id='xm-pulse-'+id;paintLocalized(btn,msg(key));
+  btn.onclick=()=>exclusive(async()=>{
+   const pad=selectedRumblePad();
+   if(!pad||!hasXboxSample||telemetry?.[14]!==7)return;
+   const actuator=pad.vibrationActuator;
+   const result=await hidWait(actuator.playEffect('dual-rumble',{duration:400,startDelay:0,
+     strongMagnitude:id==='low'?0.65:0,weakMagnitude:id==='high'?0.65:0}),'XInput',1500);
+   if(result==='complete')say(msg('xm_pulse_check'));
+  });rumble.append(btn);
+ }
+ box.append(rumble);refreshRumblePads();
+}
+function rumblePads(){
+ return [...(navigator.getGamepads?.()??[])].filter(p=>p?.connected!==false&&p?.mapping==='standard'&&
+  typeof p.vibrationActuator?.playEffect==='function'&&(!p.vibrationActuator.effects?.length||p.vibrationActuator.effects.includes('dual-rumble')));
+}
+function selectedRumblePad(){
+ const picker=$('xm-rumble-pad');
+ return rumblePads().find(p=>picker?.value===JSON.stringify([p.index,p.id]));
+}
+function refreshRumblePads(){
+ const picker=$('xm-rumble-pad');if(!picker)return;
+ const pads=rumblePads(),keys=pads.map(p=>JSON.stringify([p.index,p.id])),signature=JSON.stringify(keys);
+ if(picker.dataset.signature!==signature){
+  const old=picker.value;picker.replaceChildren();option(picker,'',msg('xm_select_pad'));
+  pads.forEach((p,i)=>option(picker,keys[i],(p.index+1)+' · '+p.id,false));
+  picker.value=keys.includes(old)?old:'';picker.dataset.signature=signature;
+ }
+ const enabled=!!selectedRumblePad()&&hasXboxSample&&telemetry?.[14]===7&&!busy;
+ for(const id of ['low','high'])$('xm-pulse-'+id).disabled=!enabled;
+}
+function paintXboxAxes(axes,triggers){
+ for(let i=0;i<2;i++){
+  const dot=$('xm-dot-'+i);if(!dot)return;
+  dot.hidden=!axes;
+  if(axes){
+   const x=axes[i*2],y=axes[i*2+1];
+   dot.style.left=(50+46*x/32768)+'%';dot.style.top=(50-46*y/32768)+'%';
+   $('xm-axis-'+i).textContent=x+' / '+y;
+  }else $('xm-axis-'+i).textContent='—';
+  const name=i?'RT':'LT';
+  $('xm-bar-'+name).value=triggers?.[i]??0;
+  $('xm-val-'+name).textContent=triggers?Math.round(triggers[i]*100/255)+'%':'—';
+ }
+}
+function clearXboxSample(){
+ hasXboxSample=false;
+ resetLiveVisuals();
+ for(const id of ['left-axis','right-axis','triggers','xm-output','xm-physical'])if($(id))$(id).textContent='—';
+ paintXboxAxes(null,null);refreshRumblePads();
+}
+const xboxPickerKeys=[...xboxFigure.querySelectorAll('[data-xb-bit],[data-xb-axis]')];
+function resetXboxPicker(){
+ xboxFigure.onclick=xboxFigure.onkeydown=null;
+ xboxFigure.querySelector('svg').setAttribute('aria-hidden','true');
+ paintLocalized(xboxFigure.querySelector('figcaption'),'Xbox · XInput');
+ for(const key of xboxPickerKeys){
+  for(const attribute of ['role','tabindex','aria-label','aria-pressed','aria-disabled'])key.removeAttribute(attribute);
+ }
+}
+function xboxPickerLabel(key){return key.dataset.xbAxis??xboxBitLabels[Number(key.dataset.xbBit)]}
+function paintXboxMapping(){
+ if(!xboxFigure.dataset.editor)return;
+ const select=$('edge-map-target')??$('xbox-target');
+ const selected=select?.options[select.selectedIndex]??[...(select?.options??[])].find(o=>o.value===select.value);
+ const source=edgeSource(remapSource)?.label??names[remapSource];
+ paintLocalized($('xm-route'),msg('xm_route',{source,target:select&&!select.disabled?selected?.textContent??'—':'—'}));
+ for(const key of xboxPickerKeys){
+  const label=xboxPickerLabel(key),available=!!select&&!select.disabled&&[...select.options].some(o=>o.textContent===label);
+  key.setAttribute('aria-disabled',String(!available));
+  key.setAttribute('tabindex',available?'0':'-1');
+  key.setAttribute('aria-pressed',String(available&&selected?.textContent===label));
+ }
+}
+function mountXboxPicker(box){
+ xboxFigure.dataset.editor='true';
+ xboxFigure.querySelector('svg').removeAttribute('aria-hidden');
+ const caption=xboxFigure.querySelector('figcaption');
+ paintLocalized(caption,msg('xm_choose_output'));
+ for(const key of xboxPickerKeys){
+  key.setAttribute('role','button');key.setAttribute('aria-label',xboxPickerLabel(key));
+ }
+ const choose=event=>{
+  const key=event.target.closest('[data-xb-bit],[data-xb-axis]');
+  if(!key||key.getAttribute('aria-disabled')!=='false')return;
+  if(event.type==='keydown'&&event.key!=='Enter'&&event.key!==' ')return;
+  event.preventDefault();
+  const select=$('edge-map-target')??$('xbox-target');
+  const target=[...select.options].find(o=>o.textContent===xboxPickerLabel(key));
+  if(target){select.value=target.value;select.onchange()}
+ };
+ xboxFigure.onclick=xboxFigure.onkeydown=choose;
+ const route=document.createElement('output');route.id='xm-route';route.setAttribute('aria-live','polite');
+ box.append(xboxFigure,route);
+}
 function renderRemap(box){const state=document.createElement('p');state.id='mapping-state';state.className='hint';state.setAttribute('role','status');box.append(state);const r=row(msg('map_group'),msg('map_group_help'));const p=document.createElement('select');p.id='mapping-group';[1,2,3,4,5,6,7,8].forEach(group=>option(p,group-1,msg('map_group_number',{group})));p.value=profile;p.onchange=()=>{const next=Number(p.value);if(mapDirty){p.value=profile;say('请先保存或重新读取，再切换映射组');return}exclusive(async()=>{try{const m=await readTable(next);profile=next;table=m.table;tableBaseline=m.table.slice();render()}catch(e){p.value=profile;throw e}})};r.append(p);box.append(r);
  const activate=document.createElement('button');paintLocalized(activate,msg('map_use_group'));activate.onclick=()=>exclusive(async()=>{if(mapDirty)throw Error('请先保存本组更改再切换');await hidWait(device.sendFeatureReport(0xfb,command(5,[profile],127)),'切换映射组');const m=await readTable(profile);if(m.active!==profile)throw Error('切换映射组失败');say(`已切换到映射组 ${profile+1}`)});box.append(activate);
  const source=document.createElement('select');source.id='mapping-source';
@@ -1084,18 +1319,39 @@ function renderRemap(box){const state=document.createElement('p');state.id='mapp
  const sourceRow=row(msg('map_source'),msg('map_source_help'));
  sourceRow.append(source);box.append(sourceRow);
  const area=document.createElement('div');box.append(area);
+ if(isXbox()){
+  mountXboxPicker(box);
+  const live=document.createElement('details'),heading=document.createElement('summary');
+  paintLocalized(heading,msg('xm_live_output'));live.append(heading);renderXboxPreview(live);box.append(live);
+  const reset=document.createElement('button');paintLocalized(reset,msg('xm_defaults'));
+  reset.onclick=()=>{if(!table)return;for(let i=0;i<31;i++)table.set([0,i,0,0],i*4);render()};
+  box.append(reset);
+ }
  function edit(){
   const id=Number(source.value),paddle=edgeSource(id);
   remapSource=id;paintMappingSource();area.replaceChildren();
   if(paddle){
    const targetRow=row(msg('map_target'),msg('edge_hint'));
    const target=document.createElement('select');target.id='edge-map-target';
-   edgeTargets.forEach((label,index)=>option(target,index,label));
-   target.value=val(paddle.key)??0;
-   target.onchange=()=>set(paddle.key,Number(target.value));
+   const labels=isXbox()?xboxPaddleLabels:edgeTargets;
+   labels.forEach((label,index)=>option(target,index,label));
+   const key=isXbox()?paddle.key.replace('edge_','xbox_'):paddle.key;
+   target.value=val(key)??0;
+   target.onchange=()=>set(key,Number(target.value));
    targetRow.append(target);area.append(targetRow);refresh();return;
   }
   const o=id*4,t=table?.[o]??0;
+  if(isXbox()){
+   const r=row(msg('map_target')),select=document.createElement('select');select.id='xbox-target';
+   xboxTargets.forEach((label,i)=>{if(label)option(select,i,label)});
+   const current=table?.[o+1]??id;
+   if(!xboxTargets[id])option(select,id,msg('xm_no_output'));
+   if(t===0&&!xboxTargets[current]&&current!==id)option(select,current,msg('xm_no_output'));
+   if(t!==0)option(select,'legacy',msg(t===1?'map_keyboard':'map_mouse'));
+   select.value=t===0?current:'legacy';
+   select.onchange=()=>{if(table&&select.value!=='legacy'){table.set([0,Number(select.value),0,0],o);if(t!==0)edit();else refresh()}};
+   r.append(select);area.append(r);refresh();return;
+  }
   const tr=row(msg('map_to'));const type=document.createElement('select');[msg('map_controller'),msg('map_keyboard'),msg('map_mouse')].forEach((n,i)=>option(type,i,n));type.value=t;type.onchange=()=>{if(!table)return;table[o]=Number(type.value);table[o+1]=table[o]===0?id:0;table[o+2]=0;table[o+3]=0;mapDirty=true;edit();refresh()};tr.append(type);area.append(tr);
  const vr=row(t===1?msg('map_keycode'):msg('map_target'));let target;if(t===1){target=document.createElement('select');
   for(const [name,code] of HID_KEYS)option(target,code,name+' · '+code);
@@ -1130,7 +1386,7 @@ function paintLight(){const rgb=['led_r','led_g','led_b'].map(k=>val(k)??210);$(
 function showArt(edge){showingEdge=edge;$('art').innerHTML=edge?EDGE_ART:STANDARD_ART;stickParts=['stick-l','stick-r'].map(id=>$('art').querySelector(`[data-part="${id}"]`)).filter(Boolean).map(node=>({node,base:(node.getAttribute('transform')??'')}));visualInputActive=false;for(const p of $('art').querySelectorAll('[data-part]')){if(p.dataset.part.startsWith('fn-'))continue;p.setAttribute('tabindex','0');p.setAttribute('role','button');const paddle=edgeSources.find(({part})=>part===p.dataset.part);if(paddle)paintLocalized(p,paddle.label,'aria-label');else p.setAttribute('aria-label',p.dataset.part)}paintLight();paintMappingSource()}
 function setControllerArt(edge){
  $('device-title').textContent=edge?'DualSense Edge':'DualSense';
- if(showingEdge!==edge)showArt(edge);
+ if(showingEdge!==edge){showArt(edge);if(device&&page==='remap')render()}
 }
 function paintTriggerSelection(){
  const status=$('trigger-selection');
@@ -1140,7 +1396,7 @@ function selectPart(target){
  const id=target.closest('[data-part]')?.dataset.part;
  if(!id||id.startsWith('fn-')||flashSession?.isBusy())return;
  const isTrigger=id==='l2'||id==='r2';
- if(isTrigger&&page!=='remap'){
+ if(isTrigger&&page!=='remap'&&!isXbox()){
   void stopTests();
   triggerSide=id==='l2'?'left':'right';
   qaGoto('feel','test-trigger');
@@ -1151,8 +1407,8 @@ function selectPart(target){
   triggerHighlight=setTimeout(()=>card.classList.remove('trigger-target'),1800);
   return;
  }
- if(!(isTrigger&&page==='remap')){
-  void stopTests();page=id==='touchpad'?'touch':['speaker','mute'].includes(id)?'audio':id==='lightbar'?'vision':id==='body'?'feel':'remap';render();
+ if(page!=='remap'||(!isXbox()&&!isTrigger)){
+  void stopTests();page=isXbox()?'remap':id==='touchpad'?'touch':['speaker','mute'].includes(id)?'audio':id==='lightbar'?'vision':id==='body'?'feel':'remap';render();
  }
  const paddleIndex=edgeSources.findIndex(entry=>entry.part===id);
  const idx=paddleIndex<0?sourceParts.indexOf(id):edgeMappingAvailable()?sourceParts.length+paddleIndex:-1;
@@ -1345,9 +1601,35 @@ let polling=false;setInterval(async()=>{
   catch{if(device===d){void stopTests();telemetry=null;paintBattery(null);paintLatency(null);paintConnection()}}
  finally{polling=false}
 },2000);
+let previewPending=false;
+setInterval(async()=>{
+ const d=device;
+ if(!isXbox(d)||busy||previewPending||document.hidden)return;
+ previewPending=true;
+ try{
+  const b=payload(await hidWait(d.receiveFeatureReport(0xfd),'XInput',1000),0xfd,33);
+  if(device!==d)return;
+  if(b[0]!==1||!b[1]){clearXboxSample();if(showingEdge)setControllerArt(false);return}
+  hasXboxSample=true;
+  const input=inputParts(b.slice(2,12),!!b[32]);setControllerArt(!!b[32]);
+  paintInput(input,'接收器 HID');
+  const physical=$('xm-physical'),output=$('xm-output');
+  if(!physical||!output)return;
+  const labels=[...input.parts].map(key=>{const i=sourceParts.indexOf(key);return i>=0?messageText(names[i]):key});
+  physical.textContent=(labels.join(' + ')||'—')+' · L2/R2 '+input.triggers.join('/');
+  const mask=b[14]|b[15]<<8;
+  const buttons=xboxBitLabels;
+  const view=new DataView(b.buffer,b.byteOffset,b.byteLength);
+  const axes=[18,20,22,24].map(off=>view.getInt16(off,true));
+  paintXboxAxes(axes,[b[16],b[17]]);refreshRumblePads();
+  output.textContent=(buttons.filter((v,i)=>v&&(mask&(1<<i))).join(' + ')||'—')+
+    ' · LT/RT '+b[16]+'/'+b[17]+' · LS '+axes.slice(0,2).join('/')+' · RS '+axes.slice(2).join('/');
+ }catch{if(device===d)clearXboxSample()}
+ finally{previewPending=false}
+},100);
 const padNames=['cross','circle','square','triangle','l1','r1','l2','r2','create','options','stick-l','stick-r','dpad-up','dpad-down','dpad-left','dpad-right','ps','touchpad'];
 setInterval(()=>{if(document.hidden)return;const pads=[...(navigator.getGamepads?.()??[])].filter(Boolean),s=$('gamepad'),signature=pads.map(p=>p.index+':'+p.id).join('|');if(s.dataset.signature!==signature){const old=s.value;s.replaceChildren();option(s,'',msg('phrase.dongle_hid_only'));for(const p of pads)option(s,p.index,p.id,false);s.value=[...s.options].some(o=>o.value===old)?old:'';s.dataset.signature=signature}
- if(device&&s.value!==''){const p=pads.find(p=>p.index===Number(s.value));if(p?.mapping==='standard'){const parts=new Set(p.buttons.flatMap((b,i)=>b.pressed&&padNames[i]?[padNames[i]]:[]));paintInput({parts,axes:p.axes.slice(0,4).map(v=>Math.round((v+1)*127.5)),triggers:[p.buttons[6]?.value??0,p.buttons[7]?.value??0].map(v=>Math.round(v*255))},'手动选择的浏览器手柄')}else paintLocalized($('input-state'),msg('phrase.this_gamepad_has_no_standard_layout_use'))}
+ if(device&&!isXbox()&&s.value!==''){const p=pads.find(p=>p.index===Number(s.value));if(p?.mapping==='standard'){const parts=new Set(p.buttons.flatMap((b,i)=>b.pressed&&padNames[i]?[padNames[i]]:[]));paintInput({parts,axes:p.axes.slice(0,4).map(v=>Math.round((v+1)*127.5)),triggers:[p.buttons[6]?.value??0,p.buttons[7]?.value??0].map(v=>Math.round(v*255))},'手动选择的浏览器手柄')}else paintLocalized($('input-state'),msg('phrase.this_gamepad_has_no_standard_layout_use'))}
  if(!device||Date.now()-lastInput>3000){paintLocalized($('input-state'),device?msg('phrase.waiting_for_controller_input_if_the_browser'):msg('phrase.after_connecting_click_a_part_of_the'));for(const id of ['left-axis','right-axis','triggers'])$(id).textContent='—';resetLiveVisuals()}},50);
 $('gamepad').onchange=()=>{lastInput=0;lastPaint=0;resetLiveVisuals();for(const id of ['left-axis','right-axis','triggers'])$(id).textContent='—'};
 /* 点击快捷验证后同时打开右侧对应设置块，玩家可以接着调参数 */

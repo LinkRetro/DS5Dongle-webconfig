@@ -82,6 +82,7 @@ if (-not $NoStage) {
     New-Item -ItemType Directory -Force -Path $SiteTarget | Out-Null
     New-Item -ItemType Directory -Force -Path (Join-Path $SiteTarget 'firmware') | Out-Null
     Copy-Item (Join-Path $web 'index.html') (Join-Path $SiteTarget 'index.html') -Force
+    Copy-Item (Join-Path $web 'LICENSES.txt') $SiteTarget -Force
     $policySrc = Join-Path $web 'firmware\policy.json'
     if (Test-Path $policySrc) { Copy-Item $policySrc (Join-Path $SiteTarget 'firmware\policy.json') -Force }
 

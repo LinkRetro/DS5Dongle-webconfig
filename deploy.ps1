@@ -46,7 +46,7 @@ if (-not $SkipBuild) {
     finally { Pop-Location }
 }
 
-$payload = @('index.html', 'auth-preview.html', 'firmware')
+$payload = @('index.html', 'auth-preview.html', 'LICENSES.txt', 'firmware')
 $files = foreach ($p in $payload) {
     $full = Join-Path $web $p
     if (Test-Path $full) { $full }
@@ -88,7 +88,7 @@ if ([string]::IsNullOrWhiteSpace($cfg.remote) -or [string]::IsNullOrWhiteSpace($
         & scp @scpArgs -r (Join-Path $web 'firmware') "$($cfg.remote):$($cfg.path)/"
         if ($LASTEXITCODE -ne 0) { throw "scp firmware 失败（$LASTEXITCODE）" }
     }
-    foreach ($f in @('index.html', 'auth-preview.html')) {
+    foreach ($f in @('LICENSES.txt', 'index.html', 'auth-preview.html')) {
         $src = Join-Path $web $f
         if (-not (Test-Path $src)) { continue }
         $remoteExists = $true

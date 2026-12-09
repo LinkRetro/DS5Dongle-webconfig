@@ -140,6 +140,8 @@ js=(r/'restart.mjs').read_text(encoding='utf-8').replace('export ','')+'\n'+js
 js='const PRODUCTION_AUTH=false;\nconst AUTH_AUTHORITY='+json.dumps(authority)+';\n'+(r/'auth.mjs').read_text(encoding='utf-8').replace('export ','')+'\n'+js
 html=(r/'template.html').read_text(encoding='utf-8-sig').replace('/*STYLE*/',(r/'style.css').read_text(encoding='utf-8-sig')).replace('/*ART*/','').replace('/*SCRIPT*/',js)
 syntax_check(js,'bundle')
+xbox_art = (_a/'xbox-output.svg').read_text(encoding='utf-8')
+html=html.replace('<!--XBOX_OUTPUT-->', xbox_art)
 (r/'index.html').write_text(html,encoding='utf-8')
 (r/'auth-preview.html').write_text(html.replace('const PRODUCTION_AUTH=false;','const PRODUCTION_AUTH=true;').replace('<title>BL616 · DualSense 控制台</title>','<title>BL616 · 身份认证实验版（未量产）</title>'),encoding='utf-8')
 licenses=['BL616 configuration UI: locally implemented; controller SVGs reused from MarcelineVPQ/DS5Dongle-OLED-Config-Web, commit babb41488a040c2bb88affccc644e075eaa15211.\n']
